@@ -50,8 +50,8 @@ public class SnoozeTaskAlarmReceiver extends BroadcastReceiver {
         String nextTime = TaskAlarmManager.formatTimeLabel(nextTriggerMillis);
         TaskAlarmManager.postSystemNotification(
             context,
-            "💤 Snoozed for 5 mins",
-            "\"" + title + "\" will ring again at " + nextTime + ".",
+            "💤 Snoozed for 5 Mins",
+            "\"" + title + "\" reminder pushed by 5 mins. Alarm will ring at " + nextTime + ".",
             7799,
             taskId
         );

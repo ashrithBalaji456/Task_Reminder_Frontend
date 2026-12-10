@@ -35,7 +35,14 @@ export const AlertsPage: React.FC = () => {
     loadAlerts();
     // Configurable polling interval (every 60s)
     const interval = setInterval(loadAlerts, 60000);
-    return () => clearInterval(interval);
+    const handleTasksChanged = () => {
+      loadAlerts();
+    };
+    window.addEventListener('tasks-changed', handleTasksChanged);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('tasks-changed', handleTasksChanged);
+    };
   }, [loadAlerts]);
 
   const handleCompleteAlertTask = async (id: number) => {

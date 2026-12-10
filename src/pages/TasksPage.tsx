@@ -68,6 +68,11 @@ export const TasksPage: React.FC = () => {
 
   useEffect(() => {
     loadTasks();
+    const handleTasksChanged = () => {
+      loadTasks();
+    };
+    window.addEventListener('tasks-changed', handleTasksChanged);
+    return () => window.removeEventListener('tasks-changed', handleTasksChanged);
   }, [loadTasks]);
 
   const filteredTasks = useMemo(() => {

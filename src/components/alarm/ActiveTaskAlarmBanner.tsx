@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { VolumeX, Clock, ShieldAlert } from 'lucide-react';
 import { taskAlarmAudioService, ActiveTaskAlarmInfo } from '../../utils/taskAlarmAudioService';
-import { checkNativeAlarmRinging, sendNativeNotification, isNativeApp } from '../../utils/nativeTaskAlarmBridge';
-import { taskAlarmManager } from '../../utils/taskAlarmManager';
+import { checkNativeAlarmRinging, isNativeApp } from '../../utils/nativeTaskAlarmBridge';
+import { taskAlarmManager, pushTaskNotification } from '../../utils/taskAlarmManager';
+import { formatEpoch12Hour } from '../../utils/timeFormat';
 import { RingingTaskAlarmOverlay } from './RingingTaskAlarmOverlay';
 import { tasksApi } from '../../api/tasks.api';
 import { Priority } from '../../types';
@@ -97,19 +98,38 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
   }
 
   const handleStop = () => {
-    taskAlarmManager.stopRingingAlarm(alarmInfo.taskId);
+    const title = alarmInfo.title || 'Task';
+    const taskId = alarmInfo.taskId;
+    taskAlarmManager.stopRingingAlarm(taskId);
     setAlarmInfo(null);
-    toast.info(`Stopped alarm for "${alarmInfo.title}".`);
+    toast.info(`Alarm stopped for "${title}". Complete the task!`);
+    pushTaskNotification(
+      '🛑 Alarm Stopped',
+      `Alarm is stopped for "${title}". Complete the task!`,
+      7798,
+      taskId,
+      `alarm-stopped-${taskId}`
+    );
   };
 
   const handleCompleteAndStop = async () => {
-    const numericId = Number(alarmInfo.taskId);
-    taskAlarmManager.stopRingingAlarm(alarmInfo.taskId);
+    const title = alarmInfo.title || 'Task';
+    const taskId = alarmInfo.taskId;
+    const numericId = Number(taskId);
+    taskAlarmManager.stopRingingAlarm(taskId);
     setAlarmInfo(null);
     if (!Number.isNaN(numericId) && numericId > 0) {
       try {
         await tasksApi.completeTask(numericId);
-        toast.success(`"${alarmInfo.title}" marked as completed! 🎉`);
+        toast.success(`"${title}" marked as completed! 🎉`);
+        pushTaskNotification(
+          '✅ Task Completed',
+          `"${title}" has been marked as completed!`,
+          7797,
+          taskId,
+          `task-completed-${taskId}`
+        );
+        window.dispatchEvent(new CustomEvent('tasks-changed', { detail: { taskId: numericId, status: 'COMPLETED' } }));
       } catch {
         toast.error('Stopped alarm, but could not mark task completed.');
       }
@@ -117,10 +137,12 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
   };
 
   const handleSnooze5Mins = async () => {
+    const title = alarmInfo.title || 'Task';
+    const taskId = alarmInfo.taskId;
     const nextMs = await taskAlarmManager.snoozeAlarm(
       {
-        taskId: alarmInfo.taskId,
-        title: alarmInfo.title,
+        taskId,
+        title,
         description: alarmInfo.description,
         priority: alarmInfo.priority,
         dueDate: alarmInfo.dueDate,
@@ -130,18 +152,24 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
       { minutes: 5 }
     );
     setAlarmInfo(null);
-    const nextTime = new Date(nextMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-    toast.info(`Snoozed "${alarmInfo.title}" for 5 mins (rings at ${nextTime}).`);
-    if (isNativeApp()) {
-      sendNativeNotification('💤 Snoozed for 5 mins', `"${alarmInfo.title}" will ring again at ${nextTime}.`, 7799, alarmInfo.taskId);
-    }
+    const nextTime = formatEpoch12Hour(nextMs, '5 mins');
+    toast.info(`Snoozed "${title}" for 5 mins — alarm will ring at ${nextTime}.`);
+    pushTaskNotification(
+      '💤 Snoozed for 5 Mins',
+      `"${title}" reminder pushed by 5 mins. Alarm will ring at ${nextTime}.`,
+      7799,
+      taskId,
+      `alarm-snooze-${taskId}`
+    );
   };
 
   const handleSnoozeSpecific = async (options: { minutes?: number; targetTimestamp?: number; label: string }) => {
+    const title = alarmInfo.title || 'Task';
+    const taskId = alarmInfo.taskId;
     const nextMs = await taskAlarmManager.snoozeAlarm(
       {
-        taskId: alarmInfo.taskId,
-        title: alarmInfo.title,
+        taskId,
+        title,
         description: alarmInfo.description,
         priority: alarmInfo.priority,
         dueDate: alarmInfo.dueDate,
@@ -151,11 +179,15 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
       { minutes: options.minutes, targetTimestamp: options.targetTimestamp }
     );
     setAlarmInfo(null);
-    const nextTime = new Date(nextMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-    toast.info(`Snoozed "${alarmInfo.title}" until ${nextTime}.`);
-    if (isNativeApp()) {
-      sendNativeNotification('⏱️ Alarm Snoozed', `"${alarmInfo.title}" will ring again at ${nextTime}.`, 7799, alarmInfo.taskId);
-    }
+    const nextTime = formatEpoch12Hour(nextMs, options.label || 'scheduled time');
+    toast.info(`Snoozed "${title}" — alarm will ring at ${nextTime}.`);
+    pushTaskNotification(
+      '⏱️ Alarm Snoozed',
+      `"${title}" alarm will ring at ${nextTime}.`,
+      7799,
+      taskId,
+      `alarm-snooze-${taskId}`
+    );
   };
 
   return (

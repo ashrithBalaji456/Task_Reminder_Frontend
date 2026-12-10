@@ -247,12 +247,12 @@ class TaskAlarmAudioService {
     this.releaseWakeLock();
   }
 
-  stopAlarm(taskId?: string): void {
+  stopAlarm(taskId?: string, skipNativeStop: boolean = false): void {
     this.isAlarmPlaying = false;
     this.stopLocalLoopsOnly();
     this.currentAlarmInfo = null;
 
-    if (isNativeApp()) {
+    if (isNativeApp() && !skipNativeStop) {
       stopNativeTaskAlarm(taskId);
     }
 

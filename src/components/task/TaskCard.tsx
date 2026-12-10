@@ -6,7 +6,7 @@ import { StatusBadge } from '../common/StatusBadge';
 import { GlassCard } from '../common/GlassCard';
 import { AnimatedButton } from '../common/AnimatedButton';
 import { taskAlarmManager } from '../../utils/taskAlarmManager';
-import { formatTime12Hour } from '../../utils/timeFormat';
+import { formatTime12Hour, formatEpoch12Hour } from '../../utils/timeFormat';
 import {
   CheckCircle2,
   Clock,
@@ -39,6 +39,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isMuted, setIsMuted] = useState(() => taskAlarmManager.isTaskAlarmMuted(task.id));
   const [isSnoozed, setIsSnoozed] = useState(false);
+  const [snoozedTimeLabel, setSnoozedTimeLabel] = useState('');
 
   const isCompleted = task.status === 'COMPLETED';
   const isMoved = task.status === 'MOVED';
@@ -50,7 +51,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({
     const syncStatus = () => {
       setIsMuted(taskAlarmManager.isTaskAlarmMuted(task.id));
       const armed = taskAlarmManager.getArmedAlarms().find((a) => a.taskId === String(task.id));
-      setIsSnoozed(Boolean(armed?.isSnoozed));
+      const activeSnooze = Boolean(armed?.isSnoozed && armed.triggerAtMillis > Date.now());
+      setIsSnoozed(activeSnooze);
+      setSnoozedTimeLabel(activeSnooze && armed?.triggerAtMillis ? formatEpoch12Hour(armed.triggerAtMillis, '') : '');
     };
     syncStatus();
     window.addEventListener('task-alarms-updated', syncStatus);
@@ -147,7 +150,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                 }`}
               >
                 {isMuted ? <BellOff className="w-3 h-3" /> : <AlarmClock className="w-3 h-3" />}
-                <span>{isMuted ? 'Alarm Muted' : isSnoozed ? 'Snoozed' : 'Alarm Armed'}</span>
+                <span>{isMuted ? 'Alarm Muted' : isSnoozed ? (snoozedTimeLabel ? `Snoozed • ${snoozedTimeLabel}` : 'Snoozed') : 'Alarm Armed'}</span>
               </button>
             )}
             {((task as any).syncStatus && (task as any).syncStatus !== 'SYNCED') && (

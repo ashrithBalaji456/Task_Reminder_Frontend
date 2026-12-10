@@ -3,8 +3,7 @@ import { ApiResponse, TaskResponse, CreateTaskRequest, UpdateTaskRequest, MoveTa
 import { taskStorage } from '../pwa/offline/taskStorage';
 import { syncQueue } from '../pwa/offline/syncQueue';
 import { offlineStorage } from '../pwa/offline/offlineStorage';
-import { taskAlarmManager } from '../utils/taskAlarmManager';
-import { isNativeApp, sendNativeNotification } from '../utils/nativeTaskAlarmBridge';
+import { taskAlarmManager, pushTaskNotification } from '../utils/taskAlarmManager';
 import { formatTime12Hour } from '../utils/timeFormat';
 
 const notifyTaskCreated = (task: TaskResponse) => {
@@ -14,16 +13,7 @@ const notifyTaskCreated = (task: TaskResponse) => {
     const prioEmoji = task.priority === 'HIGH' ? '🔴' : task.priority === 'LOW' ? '🟢' : '🟡';
     const title = `✅ New Task Created (${prioEmoji} ${task.priority})`;
     const body = `"${task.title}" scheduled for ${due12}${alarmAt ? ` • Alarm rings at ${alarmAt}` : ''}.`;
-
-    if (isNativeApp()) {
-      sendNativeNotification(title, body, 7600 + (Number(task.id) % 500 || 1), String(task.id));
-    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification(title, {
-        body,
-        icon: '/pwa-192x192.png',
-        tag: `task-created-${task.id}`,
-      });
-    }
+    pushTaskNotification(title, body, 7600 + (Number(task.id) % 500 || 1), String(task.id), `task-created-${task.id}`);
   } catch {}
 };
 

@@ -13,7 +13,7 @@ import {
   Music,
 } from 'lucide-react';
 import { Priority } from '../../types';
-import { formatTime12Hour } from '../../utils/timeFormat';
+import { formatTime12Hour, formatEpoch12Hour } from '../../utils/timeFormat';
 
 interface RingingTaskAlarmOverlayProps {
   isOpen: boolean;
@@ -104,7 +104,7 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
       target.setDate(target.getDate() + 1);
     }
 
-    const formatted = target.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    const formatted = formatEpoch12Hour(target.getTime(), specificTime);
     onSnoozeSpecific({
       targetTimestamp: target.getTime(),
       label: formatted,

@@ -36,8 +36,8 @@ public class StopTaskAlarmReceiver extends BroadcastReceiver {
 
         TaskAlarmManager.postSystemNotification(
             context,
-            "✅ Alarm Stopped",
-            "Alarm stopped for \"" + title + "\".",
+            "🛑 Alarm Stopped",
+            "Alarm is stopped for \"" + title + "\". Complete the task!",
             7798,
             taskId
         );

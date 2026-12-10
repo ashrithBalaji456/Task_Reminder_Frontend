@@ -67,6 +67,11 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     loadDashboardData();
+    const handleTasksChanged = () => {
+      loadDashboardData();
+    };
+    window.addEventListener('tasks-changed', handleTasksChanged);
+    return () => window.removeEventListener('tasks-changed', handleTasksChanged);
   }, [loadDashboardData]);
 
   // Task Actions directly on Dashboard

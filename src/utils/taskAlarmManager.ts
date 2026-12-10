@@ -29,6 +29,26 @@ const MUTED_STORAGE_KEY = 'task_muted_alarms_v1';
 const DISMISSED_STORAGE_KEY = 'task_dismissed_alarms_v1';
 const SNOOZED_STORAGE_KEY = 'task_snoozed_alarms_v1';
 
+export const pushTaskNotification = (
+  title: string,
+  body: string,
+  id: number,
+  taskId: string,
+  tag?: string
+): void => {
+  try {
+    if (isNativeApp()) {
+      sendNativeNotification(title, body, id, taskId);
+    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        tag: tag || `task-notif-${taskId}-${id}`,
+      });
+    }
+  } catch {}
+};
+
 class TaskAlarmManager {
   private tickerId: any = null;
   private firedReminderKeys = new Set<string>();
@@ -325,7 +345,7 @@ class TaskAlarmManager {
         ? options.targetTimestamp
         : now + (options.minutes && options.minutes > 0 ? options.minutes : 5) * 60 * 1000;
 
-    taskAlarmAudioService.stopAlarm(alarm.taskId);
+    taskAlarmAudioService.stopAlarm(alarm.taskId, isNativeApp());
 
     if (isNativeApp()) {
       await snoozeNativeTaskAlarm({
@@ -421,13 +441,7 @@ class TaskAlarmManager {
           const prioEmoji = alarm.priority === 'HIGH' ? '🔴' : alarm.priority === 'LOW' ? '🟢' : '🟡';
           const title = `⏰ Upcoming Task (${prioEmoji} ${alarm.priority})`;
           const body = `"${alarm.title}" is due at ${alarm.dueTime}.`;
-          if (isNativeApp()) {
-            sendNativeNotification(title, body, 7800 + (Number(alarm.taskId) % 500 || 1), alarm.taskId);
-          } else if ('Notification' in window && Notification.permission === 'granted') {
-            try {
-              new Notification(title, { body, icon: '/pwa-192x192.png', tag: `rem-${alarm.taskId}` });
-            } catch {}
-          }
+          pushTaskNotification(title, body, 7800 + (Number(alarm.taskId) % 500 || 1), alarm.taskId, `rem-${alarm.taskId}`);
         }
       }
 
