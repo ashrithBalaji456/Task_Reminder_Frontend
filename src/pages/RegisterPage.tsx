@@ -173,12 +173,19 @@ export const RegisterPage: React.FC = () => {
             </AnimatedButton>
           </form>
 
-          {/* Footer Link */}
-          <div className="mt-8 text-center text-xs text-slate-500">
-            Already have an account?{' '}
-            <Link to="/login" className="font-bold text-rose-600 hover:text-rose-700 transition-colors">
-              Sign in
-            </Link>
+          {/* Footer Links */}
+          <div className="mt-8 text-center text-xs text-slate-500 space-y-2">
+            <div>
+              Already have an account?{' '}
+              <Link to="/login" className="font-bold text-rose-600 hover:text-rose-700 transition-colors">
+                Sign in
+              </Link>
+            </div>
+            <div>
+              <Link to="/forgot-password" className="font-bold text-purple-600 hover:text-purple-700 transition-colors">
+                Forgot Password?
+              </Link>
+            </div>
           </div>
         </GlassCard>
       </motion.div>
