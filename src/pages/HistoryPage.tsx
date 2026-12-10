@@ -13,6 +13,7 @@ import { historyApi } from '../api/history.api';
 import { tasksApi } from '../api/tasks.api';
 import { DailyHistoryResponse, TaskResponse, Priority, TaskStatus } from '../types';
 import { useToast } from '../context/ToastContext';
+import { formatTime12Hour } from '../utils/timeFormat';
 import {
   Calendar,
   CheckCircle2,
@@ -356,11 +357,11 @@ export const HistoryPage: React.FC = () => {
                   <div className="flex flex-col items-end gap-1.5 text-right">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100/70 px-3 py-1.5 rounded-xl border border-slate-200/80">
                       <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                      <span>{task.dueDate} at {task.dueTime}</span>
+                      <span>{task.dueDate} at {formatTime12Hour(task.dueTime, 'All Day')}</span>
                     </div>
                     {task.completedAt && (
                       <span className="text-[11px] font-medium text-emerald-600">
-                        Completed: {new Date(task.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        Completed: {new Date(task.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
                       </span>
                     )}
                   </div>

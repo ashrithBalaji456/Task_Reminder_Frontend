@@ -6,6 +6,7 @@ import { StatusBadge } from '../common/StatusBadge';
 import { GlassCard } from '../common/GlassCard';
 import { AnimatedButton } from '../common/AnimatedButton';
 import { taskAlarmManager } from '../../utils/taskAlarmManager';
+import { formatTime12Hour } from '../../utils/timeFormat';
 import {
   CheckCircle2,
   Clock,
@@ -177,7 +178,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             </div>
             <div className="flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-purple-400" />
-              <span>{task.dueTime ? task.dueTime.substring(0, 5) : 'All Day'}</span>
+              <span>{formatTime12Hour(task.dueTime, 'All Day')}</span>
             </div>
           </div>
         </div>

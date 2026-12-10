@@ -11,6 +11,7 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { Bell, Mail, Clock, Globe, History, Save, Smartphone, Sparkles, CheckCircle2, LogOut, AlarmClock } from 'lucide-react';
 import { GlassSelect } from '../components/common/GlassSelect';
+import { GlassTimePicker } from '../components/common/GlassTimePicker';
 import { TIMEZONE_OPTIONS } from '../constants/timezones';
 import { pushNotificationService } from '../pwa/notifications/pushNotificationService';
 import { isNativeApp, sendNativeNotification } from '../utils/nativeTaskAlarmBridge';
@@ -367,15 +368,11 @@ export const PreferencesPage: React.FC = () => {
                     <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
                       Weekly Report Time
                     </label>
-                    <div className="relative">
-                      <Clock className="w-4 h-4 text-slate-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-                      <input
-                        type="time"
-                        value={preferredWeeklyReportTime}
-                        onChange={(e) => setPreferredWeeklyReportTime(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-sm font-medium"
-                      />
-                    </div>
+                    <GlassTimePicker
+                      value={preferredWeeklyReportTime}
+                      onChange={setPreferredWeeklyReportTime}
+                      popoverPosition="top"
+                    />
                   </div>
                 </div>
 

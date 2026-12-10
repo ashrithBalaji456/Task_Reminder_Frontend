@@ -4,6 +4,28 @@ import { taskStorage } from '../pwa/offline/taskStorage';
 import { syncQueue } from '../pwa/offline/syncQueue';
 import { offlineStorage } from '../pwa/offline/offlineStorage';
 import { taskAlarmManager } from '../utils/taskAlarmManager';
+import { isNativeApp, sendNativeNotification } from '../utils/nativeTaskAlarmBridge';
+import { formatTime12Hour } from '../utils/timeFormat';
+
+const notifyTaskCreated = (task: TaskResponse) => {
+  try {
+    const due12 = formatTime12Hour(task.dueTime, 'Today');
+    const alarmAt = taskAlarmManager.getAlarmDisplayTime(task);
+    const prioEmoji = task.priority === 'HIGH' ? '🔴' : task.priority === 'LOW' ? '🟢' : '🟡';
+    const title = `✅ New Task Created (${prioEmoji} ${task.priority})`;
+    const body = `"${task.title}" scheduled for ${due12}${alarmAt ? ` • Alarm rings at ${alarmAt}` : ''}.`;
+
+    if (isNativeApp()) {
+      sendNativeNotification(title, body, 7600 + (Number(task.id) % 500 || 1), String(task.id));
+    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        tag: `task-created-${task.id}`,
+      });
+    }
+  } catch {}
+};
 
 const getStoredUserId = (): number | null => {
   const userStr = localStorage.getItem('user');
@@ -51,6 +73,7 @@ export const tasksApi = {
         await taskStorage.saveUserTasks(userId, [tempTask]);
       }
       taskAlarmManager.syncTasks([tempTask]);
+      notifyTaskCreated(tempTask);
       return tempTask;
     }
 
@@ -61,6 +84,7 @@ export const tasksApi = {
     }
     if (res.data.data) {
       taskAlarmManager.syncTasks([res.data.data]);
+      notifyTaskCreated(res.data.data);
     }
     return res.data.data;
   },

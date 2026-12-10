@@ -12,6 +12,7 @@ import { historyApi } from '../api/history.api';
 import { tasksApi } from '../api/tasks.api';
 import { DailyHistoryResponse, TaskResponse, Priority } from '../types';
 import { useToast } from '../context/ToastContext';
+import { formatTime12Hour } from '../utils/timeFormat';
 import {
   XCircle,
   Trash2,
@@ -255,7 +256,7 @@ export const CancelledTasksPage: React.FC = () => {
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100/70 px-3 py-1.5 rounded-xl border border-slate-200/80">
                     <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                    <span>{task.dueDate} at {task.dueTime}</span>
+                    <span>{task.dueDate} at {formatTime12Hour(task.dueTime, 'All Day')}</span>
                   </div>
 
                   <button

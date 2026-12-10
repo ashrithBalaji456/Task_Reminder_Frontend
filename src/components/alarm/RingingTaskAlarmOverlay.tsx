@@ -13,6 +13,7 @@ import {
   Music,
 } from 'lucide-react';
 import { Priority } from '../../types';
+import { formatTime12Hour } from '../../utils/timeFormat';
 
 interface RingingTaskAlarmOverlayProps {
   isOpen: boolean;
@@ -175,7 +176,7 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
               Scheduled Time
             </span>
             <span className="text-xl sm:text-2xl font-black text-amber-300">
-              {dueTime || 'Due Now'}
+              {formatTime12Hour(dueTime, 'Due Now')}
             </span>
           </div>
           <div className="text-center pl-2">
@@ -246,9 +247,11 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
               </div>
             </div>
 
-            {/* Specific Clock Time */}
+            {/* Specific Clock Time (12-hr AM/PM) */}
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-300 uppercase">Or Pick Exact Clock Time</span>
+              <span className="text-[11px] font-bold text-slate-300 uppercase">
+                Or Pick Exact Clock Time ({formatTime12Hour(specificTime, '12:00 PM')})
+              </span>
               <div className="flex gap-2">
                 <input
                   type="time"
@@ -261,7 +264,7 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
                   onClick={handleSpecificTimeSubmit}
                   className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black uppercase cursor-pointer active:scale-95"
                 >
-                  Ring at Time
+                  Ring at {formatTime12Hour(specificTime, 'Time')}
                 </button>
               </div>
             </div>

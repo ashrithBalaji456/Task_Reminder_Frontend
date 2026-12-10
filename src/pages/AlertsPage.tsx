@@ -10,6 +10,7 @@ import { alertsApi } from '../api/alerts.api';
 import { tasksApi } from '../api/tasks.api';
 import { AlertResponse } from '../types';
 import { useToast } from '../context/ToastContext';
+import { formatTime12Hour } from '../utils/timeFormat';
 import { Bell, Clock, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export const AlertsPage: React.FC = () => {
@@ -85,7 +86,9 @@ export const AlertsPage: React.FC = () => {
                     <PriorityBadge priority={alert.priority} />
                     <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200 shadow-xs animate-pulse">
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      Due in {alert.minutesRemaining} mins
+                      Due in {alert.dueDateTime
+                        ? Math.max(0, Math.ceil((Date.parse(alert.dueDateTime) - Date.now()) / 60000))
+                        : alert.minutesRemaining} mins
                     </span>
                   </div>
 
@@ -98,7 +101,7 @@ export const AlertsPage: React.FC = () => {
                     <div className="flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5 text-purple-500" />
                       <span>
-                        Due at {alert.dueTime ? alert.dueTime.substring(0, 5) : '09:00'} ({alert.dueDate})
+                        Due at {formatTime12Hour(alert.dueTime, '09:00 AM')} ({alert.dueDate})
                       </span>
                     </div>
                   </div>

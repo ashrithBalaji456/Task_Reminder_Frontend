@@ -3,8 +3,9 @@ import { Modal } from '../common/Modal';
 import { AnimatedButton } from '../common/AnimatedButton';
 import { GlassSelect } from '../common/GlassSelect';
 import { GlassDatePicker } from '../common/GlassDatePicker';
-import { Priority, ReminderOption, TaskResponse, CreateTaskRequest, RepeatStopCondition } from '../../types';
-import { Calendar, Clock, Bell, Repeat, AlertTriangle, Check, Volume2, Mail } from 'lucide-react';
+import { Priority, ReminderOption, TaskResponse, CreateTaskRequest } from '../../types';
+import { Calendar, Clock, Bell, Repeat, AlertTriangle, Check, Volume2, Mail, AlarmClock } from 'lucide-react';
+import { formatTime12Hour } from '../../utils/timeFormat';
 
 import { GlassTimePicker } from '../common/GlassTimePicker';
 
@@ -39,11 +40,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
   const [recurring, setRecurring] = useState(false);
   const [reminderOption, setReminderOption] = useState<ReminderOption>('TEN_MINUTES');
   const [customReminderMinutes, setCustomReminderMinutes] = useState<number | undefined>(undefined);
-  
-  // Repeat reminder settings
-  const [repeatFrequencyMinutes, setRepeatFrequencyMinutes] = useState<number | undefined>(2);
-  const [repeatStopCondition, setRepeatStopCondition] = useState<RepeatStopCondition>('UNTIL_TASK_TIME');
-  const [maxReminderCount, setMaxReminderCount] = useState<number>(5);
   const [notifyByEmail, setNotifyByEmail] = useState(true);
   const [notifyByPush, setNotifyByPush] = useState(true);
 
@@ -59,9 +55,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       setRecurring(editTask.recurring || false);
       setReminderOption(editTask.reminderOption || 'TEN_MINUTES');
       setCustomReminderMinutes(editTask.customReminderMinutes);
-      setRepeatFrequencyMinutes(editTask.repeatFrequencyMinutes ?? 2);
-      setRepeatStopCondition(editTask.repeatStopCondition || 'UNTIL_TASK_TIME');
-      setMaxReminderCount(editTask.maxReminderCount || 5);
       setNotifyByEmail(editTask.notifyByEmail ?? true);
       setNotifyByPush(editTask.notifyByPush ?? true);
     } else {
@@ -77,9 +70,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       setRecurring(false);
       setReminderOption('TEN_MINUTES');
       setCustomReminderMinutes(undefined);
-      setRepeatFrequencyMinutes(2);
-      setRepeatStopCondition('UNTIL_TASK_TIME');
-      setMaxReminderCount(5);
       setNotifyByEmail(true);
       setNotifyByPush(true);
     }
@@ -100,7 +90,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         selectedHrs < currentHrs ||
         (selectedHrs === currentHrs && selectedMins <= currentMins)
       ) {
-        return `The selected time (${dueTime}) has already passed for today. Please choose a future time.`;
+        return `The selected time (${formatTime12Hour(dueTime)}) has already passed for today. Please choose a future time.`;
       }
     }
     return null;
@@ -119,37 +109,23 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     }
   }, [reminderOption, customReminderMinutes]);
 
-  // Live Reminder Schedule Preview Generator
-  const reminderSchedulePreview = useMemo(() => {
-    if (reminderOption === 'NONE' || validationError || !dueDate || !dueTime) return [];
-
+  // Exact 12-hour alarm trigger preview
+  const alarmTriggerDisplay = useMemo(() => {
+    if (validationError || !dueDate || !dueTime) return null;
     try {
       const [hrs, mins] = dueTime.split(':').map(Number);
       const taskDate = new Date(`${dueDate}T${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00`);
+      const alarmDate =
+        reminderOption !== 'NONE' && firstReminderOffsetMinutes > 0
+          ? new Date(taskDate.getTime() - firstReminderOffsetMinutes * 60 * 1000)
+          : taskDate;
 
-      const firstReminderTime = new Date(taskDate.getTime() - firstReminderOffsetMinutes * 60 * 1000);
-      const schedule: string[] = [];
-
-      let current = new Date(firstReminderTime);
-      let count = 0;
-
-      while (current < taskDate) {
-        schedule.push(
-          current.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
-        );
-        count++;
-
-        if (!repeatFrequencyMinutes || repeatFrequencyMinutes <= 0) break;
-        if (repeatStopCondition === 'AFTER_MAX_COUNT' && count >= maxReminderCount) break;
-
-        current = new Date(current.getTime() + repeatFrequencyMinutes * 60 * 1000);
-      }
-
-      return schedule;
-    } catch (e) {
-      return [];
+      const effectiveDate = alarmDate.getTime() > Date.now() ? alarmDate : taskDate;
+      return effectiveDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    } catch {
+      return formatTime12Hour(dueTime);
     }
-  }, [dueDate, dueTime, reminderOption, firstReminderOffsetMinutes, repeatFrequencyMinutes, repeatStopCondition, maxReminderCount, validationError]);
+  }, [dueDate, dueTime, reminderOption, firstReminderOffsetMinutes, validationError]);
 
   const handleQuickDate = (type: 'today' | 'tomorrow') => {
     const d = new Date();
@@ -175,9 +151,9 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         recurrenceType: recurring ? 'DAILY' : undefined,
         reminderOption,
         customReminderMinutes: reminderOption === 'CUSTOM' ? customReminderMinutes : undefined,
-        repeatFrequencyMinutes: reminderOption !== 'NONE' ? repeatFrequencyMinutes : undefined,
-        repeatStopCondition: reminderOption !== 'NONE' ? repeatStopCondition : undefined,
-        maxReminderCount: reminderOption !== 'NONE' && repeatStopCondition === 'AFTER_MAX_COUNT' ? maxReminderCount : undefined,
+        repeatFrequencyMinutes: undefined,
+        repeatStopCondition: undefined,
+        maxReminderCount: undefined,
         notifyByEmail,
         notifyByPush,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -323,11 +299,11 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-              First Reminder Time
+              Alarm / Reminder Time
             </label>
             <GlassSelect
               options={[
-                { value: 'NONE', label: 'No Reminder' },
+                { value: 'NONE', label: 'At Due Time (No Early Alarm)' },
                 { value: 'TEN_MINUTES', label: '10 Minutes Before' },
                 { value: 'THIRTY_MINUTES', label: '30 Minutes Before' },
                 { value: 'ONE_HOUR', label: '1 Hour Before' },
@@ -346,7 +322,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         {reminderOption === 'CUSTOM' && (
           <div>
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-              Custom Reminder Minutes
+              Custom Alarm Minutes Before Due Time
             </label>
             <input
               type="number"
@@ -361,118 +337,46 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           </div>
         )}
 
-        {/* Extended Repeat Reminder Settings Section */}
-        {reminderOption !== 'NONE' && (
-          <div className="p-4 rounded-2xl bg-purple-50/40 border border-purple-100/80 space-y-4">
-            <h4 className="text-xs font-bold text-purple-900 uppercase tracking-wider flex items-center gap-2">
-              <Bell className="w-4 h-4 text-purple-600" />
-              <span>Configurable Repeat Reminders & Channels</span>
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Repeat Frequency
-                </label>
-                <GlassSelect
-                  options={[
-                    { value: '0', label: 'No Repeat (Single Alert)' },
-                    { value: '1', label: 'Every 1 Minute' },
-                    { value: '2', label: 'Every 2 Minutes' },
-                    { value: '5', label: 'Every 5 Minutes' },
-                    { value: '10', label: 'Every 10 Minutes' },
-                    { value: '15', label: 'Every 15 Minutes' },
-                  ]}
-                  value={String(repeatFrequencyMinutes ?? 0)}
-                  onChange={(val) => setRepeatFrequencyMinutes(parseInt(val) || undefined)}
-                  popoverPosition="top"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Stop Condition
-                </label>
-                <GlassSelect
-                  options={[
-                    { value: 'UNTIL_TASK_TIME', label: 'Stop at Task Due Time' },
-                    { value: 'AFTER_MAX_COUNT', label: 'Stop After Max Reminders' },
-                    { value: 'ON_COMPLETION', label: 'Stop When Completed' },
-                  ]}
-                  value={repeatStopCondition}
-                  onChange={(val) => setRepeatStopCondition(val as RepeatStopCondition)}
-                  popoverPosition="top"
-                />
-              </div>
+        {/* Alarm Schedule & Notification Channels */}
+        <div className="p-4 rounded-2xl bg-purple-50/40 border border-purple-100/80 space-y-3">
+          {alarmTriggerDisplay && (
+            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/85 border border-purple-200/80 text-xs font-bold text-purple-900">
+              <AlarmClock className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Alarm will ring continuously at <strong className="text-rose-600">{alarmTriggerDisplay}</strong> (Due {formatTime12Hour(dueTime)}) until you Stop or Snooze.
+              </span>
             </div>
+          )}
 
-            {repeatStopCondition === 'AFTER_MAX_COUNT' && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Maximum Reminder Count
-                </label>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-2">
+              Notification Channels
+            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
                 <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  value={maxReminderCount}
-                  onChange={(e) => setMaxReminderCount(parseInt(e.target.value) || 1)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-xs font-medium"
+                  type="checkbox"
+                  checked={notifyByPush}
+                  onChange={(e) => setNotifyByPush(e.target.checked)}
+                  className="w-4 h-4 text-purple-600 rounded-sm cursor-pointer"
                 />
-              </div>
-            )}
-
-            {/* Channels Selection */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Notification Channels
+                <Volume2 className="w-4 h-4 text-purple-600" />
+                <span>Mobile Alarm &amp; Push</span>
               </label>
-              <div className="flex items-center gap-4">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={notifyByPush}
-                    onChange={(e) => setNotifyByPush(e.target.checked)}
-                    className="w-4 h-4 text-purple-600 rounded-sm cursor-pointer"
-                  />
-                  <Volume2 className="w-4 h-4 text-purple-600" />
-                  <span>Web Push Notification</span>
-                </label>
 
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={notifyByEmail}
-                    onChange={(e) => setNotifyByEmail(e.target.checked)}
-                    className="w-4 h-4 text-rose-600 rounded-sm cursor-pointer"
-                  />
-                  <Mail className="w-4 h-4 text-rose-600" />
-                  <span>Brevo Email</span>
-                </label>
-              </div>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={notifyByEmail}
+                  onChange={(e) => setNotifyByEmail(e.target.checked)}
+                  className="w-4 h-4 text-rose-600 rounded-sm cursor-pointer"
+                />
+                <Mail className="w-4 h-4 text-rose-600" />
+                <span>Brevo Email</span>
+              </label>
             </div>
-
-            {/* Live Schedule Preview */}
-            {reminderSchedulePreview.length > 0 && (
-              <div className="pt-2 border-t border-purple-100">
-                <label className="block text-[11px] font-bold text-purple-900 uppercase tracking-wider mb-1.5">
-                  🔔 Live Reminder Schedule Preview ({reminderSchedulePreview.length} alerts)
-                </label>
-                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-                  {reminderSchedulePreview.map((time, idx) => (
-                    <span
-                      key={idx}
-                      className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-purple-100/80 text-purple-800 border border-purple-200/80 flex items-center gap-1 shadow-2xs"
-                    >
-                      <Bell className="w-3 h-3 text-purple-600" />
-                      {time}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
-        )}
+        </div>
 
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-rose-100/60">
           <AnimatedButton type="button" variant="ghost" size="sm" onClick={onClose}>

@@ -8,6 +8,7 @@ import {
   sendNativeNotification,
 } from './nativeTaskAlarmBridge';
 import { taskAlarmAudioService } from './taskAlarmAudioService';
+import { formatTime12Hour, formatEpoch12Hour } from './timeFormat';
 
 export interface ArmedTaskAlarm {
   taskId: string;
@@ -19,6 +20,7 @@ export interface ArmedTaskAlarm {
   dueDateTime?: string;
   triggerAtMillis: number;
   reminderTriggerMillis?: number;
+  taskSignature?: string;
   isSnoozed?: boolean;
 }
 
@@ -91,17 +93,31 @@ class TaskAlarmManager {
 
   public formatDisplayTime(dueTime?: string, dueMillis?: number): string {
     if (dueTime) {
-      const parts = dueTime.split(':').map(Number);
-      if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
-        const d = new Date();
-        d.setHours(parts[0], parts[1], 0, 0);
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-      }
+      return formatTime12Hour(dueTime, 'Due Now');
     }
     if (dueMillis && dueMillis > 0) {
-      return new Date(dueMillis).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      return formatEpoch12Hour(dueMillis, 'Due Now');
     }
     return 'Due Now';
+  }
+
+  /**
+   * Determines the exact timestamp when the alarm should ring:
+   * - If reminderOption is set (e.g. 10 mins before) and that time is still in the future, ring at reminder time!
+   * - Otherwise ring at task due time (if due time is still in the future).
+   */
+  public computeAlarmTriggerMillis(task: TaskResponse, now = Date.now()): number {
+    const dueMillis = this.parseDueMillis(task);
+    const reminderMillis = this.parseReminderMillis(task, dueMillis);
+    if (reminderMillis > now) {
+      return reminderMillis;
+    }
+    return dueMillis;
+  }
+
+  public getAlarmDisplayTime(task: TaskResponse): string {
+    const triggerMs = this.computeAlarmTriggerMillis(task);
+    return triggerMs > Date.now() ? formatEpoch12Hour(triggerMs, '') : '';
   }
 
   private getMap(key: string): Record<string, any> {
@@ -183,13 +199,14 @@ class TaskAlarmManager {
       }
 
       const dueMillis = this.parseDueMillis(task);
+      const alarmTriggerMillis = this.computeAlarmTriggerMillis(task, now);
+      const taskSignature = `${dueMillis}_${task.reminderOption || 'NONE'}_${task.customReminderMinutes || 0}`;
       const dismissStamp = dismissedMap[idStr];
-      if (dismissStamp && dismissStamp === dueMillis) {
+      if (dismissStamp && (dismissStamp === taskSignature || dismissStamp === alarmTriggerMillis)) {
         continue;
       }
 
-      if (dueMillis > now) {
-        const reminderMillis = this.parseReminderMillis(task, dueMillis);
+      if (alarmTriggerMillis > now) {
         armedMap[idStr] = {
           taskId: idStr,
           title: task.title,
@@ -198,8 +215,9 @@ class TaskAlarmManager {
           dueDate: task.dueDate,
           dueTime: this.formatDisplayTime(task.dueTime, dueMillis),
           dueDateTime: task.dueDateTime,
-          triggerAtMillis: dueMillis,
-          reminderTriggerMillis: reminderMillis > now ? reminderMillis : 0,
+          triggerAtMillis: alarmTriggerMillis,
+          reminderTriggerMillis: 0,
+          taskSignature,
           isSnoozed: false,
         };
       } else {
@@ -210,26 +228,23 @@ class TaskAlarmManager {
     this.setMap(ARMED_STORAGE_KEY, armedMap);
     this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
 
-    if (isNativeApp()) {
+      if (isNativeApp()) {
       const merged: ArmedTaskAlarm[] = Object.values({ ...armedMap, ...snoozedMap });
       const nativePayload = merged
         .filter((a) => a.triggerAtMillis > now)
-        .map((a) => {
-          const prioEmoji = a.priority === 'HIGH' ? '🔴' : a.priority === 'LOW' ? '🟢' : '🟡';
-          return {
-            taskId: a.taskId,
-            title: a.title,
-            description: a.description || '',
-            priority: a.priority,
-            dueDate: a.dueDate,
-            dueTime: a.dueTime,
-            dueDateTime: a.dueDateTime || '',
-            triggerAtMillis: a.triggerAtMillis,
-            reminderTriggerMillis: a.reminderTriggerMillis || 0,
-            reminderTitle: `⏰ Upcoming Task (${prioEmoji} ${a.priority})`,
-            reminderBody: `"${a.title}" is due at ${a.dueTime}.`,
-          };
-        });
+        .map((a) => ({
+          taskId: a.taskId,
+          title: a.title,
+          description: a.description || '',
+          priority: a.priority,
+          dueDate: a.dueDate,
+          dueTime: a.dueTime,
+          dueDateTime: a.dueDateTime || '',
+          triggerAtMillis: a.triggerAtMillis,
+          reminderTriggerMillis: 0,
+          reminderTitle: '',
+          reminderBody: '',
+        }));
       syncNativeTaskAlarms(nativePayload);
     }
 
@@ -272,7 +287,9 @@ class TaskAlarmManager {
     const dismissedMap = this.getMap(DISMISSED_STORAGE_KEY);
 
     const existing = armedMap[taskId] || snoozedMap[taskId];
-    const stamp = originalDueMillis || existing?.triggerAtMillis || Date.now();
+    const activeInfo = taskAlarmAudioService.getActiveAlarmInfo();
+    const fallbackDueMs = activeInfo?.dueDateTime ? Date.parse(activeInfo.dueDateTime) : 0;
+    const stamp = existing?.taskSignature || originalDueMillis || (fallbackDueMs > 0 ? fallbackDueMs : existing?.triggerAtMillis) || Date.now();
     if (taskId !== 'test_alarm') {
       dismissedMap[taskId] = stamp;
       this.setMap(DISMISSED_STORAGE_KEY, dismissedMap);
@@ -431,9 +448,9 @@ class TaskAlarmManager {
         this.setMap(ARMED_STORAGE_KEY, armedMap);
         this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
 
-        // Mark dismissed for this trigger timestamp
+        // Mark dismissed for this trigger signature
         const dismissedMap = this.getMap(DISMISSED_STORAGE_KEY);
-        dismissedMap[alarm.taskId] = alarm.triggerAtMillis;
+        dismissedMap[alarm.taskId] = alarm.taskSignature || alarm.triggerAtMillis;
         this.setMap(DISMISSED_STORAGE_KEY, dismissedMap);
 
         if (!taskAlarmAudioService.getActiveAlarmInfo()?.isPlaying) {

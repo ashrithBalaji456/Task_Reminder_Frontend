@@ -9,6 +9,7 @@ import { EmptyState } from '../components/common/EmptyState';
 import { recurringTasksApi } from '../api/recurring.api';
 import { RecurringTaskResponse, CreateTaskRequest } from '../types';
 import { useToast } from '../context/ToastContext';
+import { formatTime12Hour } from '../utils/timeFormat';
 import { CreateTaskModal } from '../components/task/CreateTaskModal';
 import { Repeat, Lock, Unlock, Plus, Info, Clock, Calendar, Trash2 } from 'lucide-react';
 
@@ -147,7 +148,7 @@ export const RecurringTasksPage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Due {task.dueTime ? task.dueTime.substring(0, 5) : '09:00'}</span>
+                    <span>Due {formatTime12Hour(task.dueTime, '09:00 AM')}</span>
                   </div>
                 </div>
               </div>
