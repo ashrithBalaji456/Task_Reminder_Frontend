@@ -6,6 +6,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { SidebarProvider } from './context/SidebarContext';
 import { AppRoutes } from './routes/AppRoutes';
+import { ActiveTaskAlarmBanner } from './components/alarm/ActiveTaskAlarmBanner';
 
 function CapacitorBackHandler() {
   const navigate = useNavigate();
@@ -42,6 +43,7 @@ export function App() {
       <ToastProvider>
         <AuthProvider>
           <SidebarProvider>
+            <ActiveTaskAlarmBanner />
             <AppRoutes />
           </SidebarProvider>
         </AuthProvider>

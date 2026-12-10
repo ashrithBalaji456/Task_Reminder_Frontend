@@ -9,10 +9,12 @@ import { preferencesApi } from '../api/preferences.api';
 import { UserEmailPreferenceResponse, NotificationLogResponse } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
-import { Bell, Mail, Clock, Globe, History, Save, Smartphone, Sparkles, CheckCircle2, LogOut } from 'lucide-react';
+import { Bell, Mail, Clock, Globe, History, Save, Smartphone, Sparkles, CheckCircle2, LogOut, AlarmClock } from 'lucide-react';
 import { GlassSelect } from '../components/common/GlassSelect';
 import { TIMEZONE_OPTIONS } from '../constants/timezones';
 import { pushNotificationService } from '../pwa/notifications/pushNotificationService';
+import { isNativeApp, sendNativeNotification } from '../utils/nativeTaskAlarmBridge';
+import { taskAlarmManager } from '../utils/taskAlarmManager';
 
 import { PwaDiagnosticsCard } from '../pwa/components/PwaDiagnosticsCard';
 
@@ -45,6 +47,20 @@ export const PreferencesPage: React.FC = () => {
   const handleTestPush = async () => {
     setTestingPush(true);
     try {
+      if (isNativeApp()) {
+        const sent = await sendNativeNotification(
+          '🌸 Daily Planner Mobile Alert',
+          `Hello ${user?.name || 'there'}! Mobile notifications and task alarms are working properly on your phone.`,
+          7701
+        );
+        if (sent) {
+          toast.success('Native Android notification sent to your phone! 📲');
+        } else {
+          toast.error('Please grant Mobile Notification permission first.');
+        }
+        return;
+      }
+
       const res = await preferencesApi.sendTestPushNotification();
       toast.success(res.message || "Test Web Push notification sent!");
       loadLogs();
@@ -132,7 +148,23 @@ export const PreferencesPage: React.FC = () => {
   const handlePushToggle = async (enabled: boolean) => {
     setPushNotificationEnabled(enabled);
     if (enabled) {
-      // Synchronous permission request in user gesture
+      if (isNativeApp()) {
+        setIsPushSubscribing(true);
+        try {
+          const success = await pushNotificationService.subscribeToPushNotifications();
+          if (success) {
+            toast.success('Native Mobile Notifications & Alarms enabled! 🔔');
+          }
+        } catch (err: any) {
+          toast.error(err.message || 'Please enable notification permission in Android Settings.');
+          setPushNotificationEnabled(false);
+        } finally {
+          setIsPushSubscribing(false);
+        }
+        return;
+      }
+
+      // Synchronous permission request in user gesture (Web)
       let perm: NotificationPermission = 'default';
       if (typeof window !== 'undefined' && 'Notification' in window) {
         try {
@@ -425,7 +457,18 @@ export const PreferencesPage: React.FC = () => {
                 icon={<Smartphone className="w-4 h-4 text-indigo-600" />}
                 className="w-full justify-start text-xs font-bold border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-900 shadow-sm"
               >
-                Send Test Mobile Web Push Notification 📲
+                {isNativeApp() ? 'Send Test Android Notification 📲' : 'Send Test Mobile Web Push Notification 📲'}
+              </AnimatedButton>
+
+              <AnimatedButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => taskAlarmManager.triggerTestAlarm()}
+                icon={<AlarmClock className="w-4 h-4 text-rose-600" />}
+                className="w-full justify-start text-xs font-bold border-rose-200 bg-rose-50/80 hover:bg-rose-100 text-rose-900 shadow-sm"
+              >
+                Ring Test Task Alarm Now 🔔
               </AnimatedButton>
 
               <AnimatedButton

@@ -3,6 +3,7 @@ import { ApiResponse, TaskResponse, CreateTaskRequest, UpdateTaskRequest, MoveTa
 import { taskStorage } from '../pwa/offline/taskStorage';
 import { syncQueue } from '../pwa/offline/syncQueue';
 import { offlineStorage } from '../pwa/offline/offlineStorage';
+import { taskAlarmManager } from '../utils/taskAlarmManager';
 
 const getStoredUserId = (): number | null => {
   const userStr = localStorage.getItem('user');
@@ -49,6 +50,7 @@ export const tasksApi = {
       if (userId) {
         await taskStorage.saveUserTasks(userId, [tempTask]);
       }
+      taskAlarmManager.syncTasks([tempTask]);
       return tempTask;
     }
 
@@ -56,6 +58,9 @@ export const tasksApi = {
     if (userId && res.data.data) {
       await taskStorage.saveUserTasks(userId, [res.data.data]);
       await offlineStorage.invalidateUserCache(userId);
+    }
+    if (res.data.data) {
+      taskAlarmManager.syncTasks([res.data.data]);
     }
     return res.data.data;
   },
@@ -83,11 +88,17 @@ export const tasksApi = {
       if (userId && res.data.data) {
         await taskStorage.saveUserTasks(userId, res.data.data);
       }
+      if (res.data.data) {
+        taskAlarmManager.syncTasks(res.data.data);
+      }
       return res.data.data;
     } catch (err) {
       if (userId) {
         const cached = await taskStorage.getUserTasks(userId, date);
-        if (cached.length > 0) return cached;
+        if (cached.length > 0) {
+          taskAlarmManager.syncTasks(cached);
+          return cached;
+        }
       }
       throw err;
     }
@@ -97,18 +108,26 @@ export const tasksApi = {
     const userId = getStoredUserId();
     const todayStr = new Date().toISOString().split('T')[0];
     if (!navigator.onLine && userId) {
-      return taskStorage.getUserTasks(userId, todayStr);
+      const offline = await taskStorage.getUserTasks(userId, todayStr);
+      taskAlarmManager.syncTasks(offline);
+      return offline;
     }
     try {
       const res = await apiClient.get<ApiResponse<TaskResponse[]>>('/tasks/today');
       if (userId && res.data.data) {
         await taskStorage.saveUserTasks(userId, res.data.data);
       }
+      if (res.data.data) {
+        taskAlarmManager.syncTasks(res.data.data);
+      }
       return res.data.data;
     } catch (err) {
       if (userId) {
         const cached = await taskStorage.getUserTasks(userId, todayStr);
-        if (cached.length > 0) return cached;
+        if (cached.length > 0) {
+          taskAlarmManager.syncTasks(cached);
+          return cached;
+        }
       }
       throw err;
     }
@@ -118,12 +137,17 @@ export const tasksApi = {
     const userId = getStoredUserId();
     const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
     if (!navigator.onLine && userId) {
-      return taskStorage.getUserTasks(userId, tomorrowStr);
+      const offline = await taskStorage.getUserTasks(userId, tomorrowStr);
+      taskAlarmManager.syncTasks(offline);
+      return offline;
     }
     try {
       const res = await apiClient.get<ApiResponse<TaskResponse[]>>('/tasks/tomorrow');
       if (userId && res.data.data) {
         await taskStorage.saveUserTasks(userId, res.data.data);
+      }
+      if (res.data.data) {
+        taskAlarmManager.syncTasks(res.data.data);
       }
       return res.data.data;
     } catch (err) {
@@ -168,6 +192,9 @@ export const tasksApi = {
       if (userId && res.data.data?.content) {
         await taskStorage.saveUserTasks(userId, res.data.data.content);
       }
+      if (res.data.data?.content) {
+        taskAlarmManager.syncTasks(res.data.data.content);
+      }
       return res.data.data;
     } catch (err) {
       if (userId) {
@@ -211,11 +238,15 @@ export const tasksApi = {
       await taskStorage.updateLocalTask(userId, id, { ...res.data.data, syncStatus: 'SYNCED' } as any);
       await offlineStorage.invalidateUserCache(userId);
     }
+    if (res.data.data) {
+      taskAlarmManager.syncTasks([res.data.data]);
+    }
     return res.data.data;
   },
 
   deleteTask: async (id: number, forceDirectApi = false): Promise<void> => {
     const userId = getStoredUserId();
+    taskAlarmManager.cancelTask(id);
     if (!forceDirectApi && (!navigator.onLine || !userId)) {
       if (userId) {
         await syncQueue.enqueueOperation(userId, 'DELETE_TASK', { id });
@@ -233,6 +264,7 @@ export const tasksApi = {
 
   completeTask: async (id: number, forceDirectApi = false): Promise<TaskResponse> => {
     const userId = getStoredUserId();
+    taskAlarmManager.cancelTask(id);
     if (!forceDirectApi && (!navigator.onLine || !userId)) {
       if (userId) {
         await syncQueue.enqueueOperation(userId, 'MARK_COMPLETED', { taskId: id, completed: true });
@@ -257,6 +289,7 @@ export const tasksApi = {
 
   moveTask: async (id: number, targetDate: string, forceDirectApi = false): Promise<TaskResponse> => {
     const userId = getStoredUserId();
+    taskAlarmManager.cancelTask(id);
     if (!forceDirectApi && (!navigator.onLine || !userId)) {
       if (userId) {
         await syncQueue.enqueueOperation(userId, 'MOVE_TASK', { taskId: id, targetDate });

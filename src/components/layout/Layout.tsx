@@ -5,6 +5,7 @@ import { useSidebar } from '../../context/SidebarContext';
 import { OfflineBanner } from '../../pwa/components/OfflineBanner';
 import { PwaInstallPrompt } from '../../pwa/components/PwaInstallPrompt';
 import { NotificationPromptModal } from '../common/NotificationPromptModal';
+import { isNativeApp, checkNativeAlarmPermissions } from '../../utils/nativeTaskAlarmBridge';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -15,11 +16,22 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [showNotificationModal, setShowNotificationModal] = useState(false);
 
   useEffect(() => {
-    // Auto-prompt if notifications are supported, not granted, and not dismissed in session
+    const isDismissed = sessionStorage.getItem('notification_prompt_dismissed');
+    if (isDismissed) return;
+
+    if (isNativeApp()) {
+      const timer = setTimeout(async () => {
+        const perms = await checkNativeAlarmPermissions();
+        if (perms && (!perms.notifications || !perms.exactAlarm || !perms.overlay || !perms.batteryOptimization)) {
+          setShowNotificationModal(true);
+        }
+      }, 1200);
+      return () => clearTimeout(timer);
+    }
+
+    // Web browser auto-prompt if notifications are supported, not granted, and not dismissed in session
     if (typeof window !== 'undefined' && 'Notification' in window) {
-      const isDismissed = sessionStorage.getItem('notification_prompt_dismissed');
-      if (Notification.permission !== 'granted' && !isDismissed) {
-        // Slight delay so the UI loads smoothly first
+      if (Notification.permission !== 'granted') {
         const timer = setTimeout(() => {
           setShowNotificationModal(true);
         }, 1500);

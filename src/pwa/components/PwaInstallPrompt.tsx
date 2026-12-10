@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, X, Sparkles, Smartphone } from 'lucide-react';
+import { isNativeApp } from '../../utils/nativeTaskAlarmBridge';
 
 export const PwaInstallPrompt: React.FC = () => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -8,6 +9,10 @@ export const PwaInstallPrompt: React.FC = () => {
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
 
   useEffect(() => {
+    if (isNativeApp()) {
+      setIsInstalled(true);
+      return;
+    }
     // Check standalone mode
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
     if (isStandalone) {

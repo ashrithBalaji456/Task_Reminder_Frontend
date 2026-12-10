@@ -1,0 +1,465 @@
+import { Priority, TaskResponse } from '../types';
+import {
+  isNativeApp,
+  syncNativeTaskAlarms,
+  cancelNativeTaskAlarm,
+  snoozeNativeTaskAlarm,
+  armNativeTaskAlarm,
+  sendNativeNotification,
+} from './nativeTaskAlarmBridge';
+import { taskAlarmAudioService } from './taskAlarmAudioService';
+
+export interface ArmedTaskAlarm {
+  taskId: string;
+  title: string;
+  description?: string;
+  priority: Priority;
+  dueDate: string;
+  dueTime: string;
+  dueDateTime?: string;
+  triggerAtMillis: number;
+  reminderTriggerMillis?: number;
+  isSnoozed?: boolean;
+}
+
+const ARMED_STORAGE_KEY = 'task_armed_alarms_v1';
+const MUTED_STORAGE_KEY = 'task_muted_alarms_v1';
+const DISMISSED_STORAGE_KEY = 'task_dismissed_alarms_v1';
+const SNOOZED_STORAGE_KEY = 'task_snoozed_alarms_v1';
+
+class TaskAlarmManager {
+  private tickerId: any = null;
+  private firedReminderKeys = new Set<string>();
+  private initialized = false;
+
+  public init(): void {
+    if (this.initialized || typeof window === 'undefined') return;
+    this.initialized = true;
+
+    // Check every 2 seconds so timers fire on time even if browser throttles long setTimeouts
+    this.tickerId = setInterval(() => {
+      this.checkTimers();
+    }, 2000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        this.checkTimers();
+      }
+    });
+
+    this.checkTimers();
+  }
+
+  public parseDueMillis(task: Pick<TaskResponse, 'dueDate' | 'dueTime' | 'dueDateTime'>): number {
+    if (task.dueDateTime) {
+      const parsed = Date.parse(task.dueDateTime);
+      if (!Number.isNaN(parsed)) {
+        return parsed;
+      }
+    }
+    if (task.dueDate && task.dueTime) {
+      const normalizedTime = task.dueTime.length === 5 ? `${task.dueTime}:00` : task.dueTime;
+      const localDate = new Date(`${task.dueDate}T${normalizedTime}`);
+      if (!Number.isNaN(localDate.getTime())) {
+        return localDate.getTime();
+      }
+    }
+    return 0;
+  }
+
+  public parseReminderMillis(task: TaskResponse, dueMillis: number): number {
+    if (!task.reminderOption || task.reminderOption === 'NONE' || dueMillis <= 0) {
+      return 0;
+    }
+    if (task.reminderScheduledAt) {
+      const parsed = Date.parse(task.reminderScheduledAt);
+      if (!Number.isNaN(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+    let offsetMins = 0;
+    switch (task.reminderOption) {
+      case 'TEN_MINUTES': offsetMins = 10; break;
+      case 'THIRTY_MINUTES': offsetMins = 30; break;
+      case 'ONE_HOUR': offsetMins = 60; break;
+      case 'TWO_HOURS': offsetMins = 120; break;
+      case 'ONE_DAY': offsetMins = 1440; break;
+      case 'CUSTOM': offsetMins = task.customReminderMinutes || 0; break;
+    }
+    return offsetMins > 0 ? dueMillis - offsetMins * 60 * 1000 : 0;
+  }
+
+  public formatDisplayTime(dueTime?: string, dueMillis?: number): string {
+    if (dueTime) {
+      const parts = dueTime.split(':').map(Number);
+      if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+        const d = new Date();
+        d.setHours(parts[0], parts[1], 0, 0);
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      }
+    }
+    if (dueMillis && dueMillis > 0) {
+      return new Date(dueMillis).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+    return 'Due Now';
+  }
+
+  private getMap(key: string): Record<string, any> {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private setMap(key: string, map: Record<string, any>): void {
+    try {
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {}
+  }
+
+  public isTaskAlarmMuted(taskId: number | string): boolean {
+    const muted = this.getMap(MUTED_STORAGE_KEY);
+    return Boolean(muted[String(taskId)]);
+  }
+
+  public toggleTaskAlarmMute(task: TaskResponse): boolean {
+    const idStr = String(task.id);
+    const muted = this.getMap(MUTED_STORAGE_KEY);
+    const nextMuted = !muted[idStr];
+    if (nextMuted) {
+      muted[idStr] = true;
+      this.setMap(MUTED_STORAGE_KEY, muted);
+      this.cancelTask(task.id);
+    } else {
+      delete muted[idStr];
+      this.setMap(MUTED_STORAGE_KEY, muted);
+      // Clear any previous dismissal for this task so re-enabling arms it cleanly
+      const dismissed = this.getMap(DISMISSED_STORAGE_KEY);
+      delete dismissed[idStr];
+      this.setMap(DISMISSED_STORAGE_KEY, dismissed);
+      this.syncTasks([task], false);
+    }
+    this.notifyUpdated();
+    return !nextMuted;
+  }
+
+  public getArmedAlarms(): ArmedTaskAlarm[] {
+    const armedMap = this.getMap(ARMED_STORAGE_KEY);
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+    const combined: Record<string, ArmedTaskAlarm> = { ...armedMap, ...snoozedMap };
+    return Object.values(combined);
+  }
+
+  public syncTasks(tasks: TaskResponse[], replaceMissing = false): void {
+    if (!Array.isArray(tasks)) return;
+    const now = Date.now();
+    const armedMap = replaceMissing ? {} : this.getMap(ARMED_STORAGE_KEY);
+    const mutedMap = this.getMap(MUTED_STORAGE_KEY);
+    const dismissedMap = this.getMap(DISMISSED_STORAGE_KEY);
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+
+    for (const task of tasks) {
+      const idStr = String(task.id);
+      if (task.status !== 'PENDING') {
+        delete armedMap[idStr];
+        delete snoozedMap[idStr];
+        if (isNativeApp()) {
+          cancelNativeTaskAlarm(idStr);
+        }
+        continue;
+      }
+
+      if (mutedMap[idStr] || task.notifyByPush === false) {
+        delete armedMap[idStr];
+        continue;
+      }
+
+      // Preserve active snooze
+      const activeSnooze = snoozedMap[idStr];
+      if (activeSnooze && activeSnooze.triggerAtMillis > now) {
+        continue;
+      }
+
+      const dueMillis = this.parseDueMillis(task);
+      const dismissStamp = dismissedMap[idStr];
+      if (dismissStamp && dismissStamp === dueMillis) {
+        continue;
+      }
+
+      if (dueMillis > now) {
+        const reminderMillis = this.parseReminderMillis(task, dueMillis);
+        armedMap[idStr] = {
+          taskId: idStr,
+          title: task.title,
+          description: task.description || '',
+          priority: task.priority,
+          dueDate: task.dueDate,
+          dueTime: this.formatDisplayTime(task.dueTime, dueMillis),
+          dueDateTime: task.dueDateTime,
+          triggerAtMillis: dueMillis,
+          reminderTriggerMillis: reminderMillis > now ? reminderMillis : 0,
+          isSnoozed: false,
+        };
+      } else {
+        delete armedMap[idStr];
+      }
+    }
+
+    this.setMap(ARMED_STORAGE_KEY, armedMap);
+    this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+
+    if (isNativeApp()) {
+      const merged: ArmedTaskAlarm[] = Object.values({ ...armedMap, ...snoozedMap });
+      const nativePayload = merged
+        .filter((a) => a.triggerAtMillis > now)
+        .map((a) => {
+          const prioEmoji = a.priority === 'HIGH' ? '🔴' : a.priority === 'LOW' ? '🟢' : '🟡';
+          return {
+            taskId: a.taskId,
+            title: a.title,
+            description: a.description || '',
+            priority: a.priority,
+            dueDate: a.dueDate,
+            dueTime: a.dueTime,
+            dueDateTime: a.dueDateTime || '',
+            triggerAtMillis: a.triggerAtMillis,
+            reminderTriggerMillis: a.reminderTriggerMillis || 0,
+            reminderTitle: `⏰ Upcoming Task (${prioEmoji} ${a.priority})`,
+            reminderBody: `"${a.title}" is due at ${a.dueTime}.`,
+          };
+        });
+      syncNativeTaskAlarms(nativePayload);
+    }
+
+    this.notifyUpdated();
+  }
+
+  public cancelTask(taskId: number | string): void {
+    const idStr = String(taskId);
+    const armedMap = this.getMap(ARMED_STORAGE_KEY);
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+    let changed = false;
+
+    if (armedMap[idStr]) {
+      delete armedMap[idStr];
+      this.setMap(ARMED_STORAGE_KEY, armedMap);
+      changed = true;
+    }
+    if (snoozedMap[idStr]) {
+      delete snoozedMap[idStr];
+      this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+      changed = true;
+    }
+
+    if (isNativeApp()) {
+      cancelNativeTaskAlarm(idStr);
+    }
+
+    if (taskAlarmAudioService.getActiveAlarmInfo()?.taskId === idStr) {
+      taskAlarmAudioService.stopAlarm(idStr);
+    }
+
+    if (changed) {
+      this.notifyUpdated();
+    }
+  }
+
+  public stopRingingAlarm(taskId: string, originalDueMillis?: number): void {
+    const armedMap = this.getMap(ARMED_STORAGE_KEY);
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+    const dismissedMap = this.getMap(DISMISSED_STORAGE_KEY);
+
+    const existing = armedMap[taskId] || snoozedMap[taskId];
+    const stamp = originalDueMillis || existing?.triggerAtMillis || Date.now();
+    if (taskId !== 'test_alarm') {
+      dismissedMap[taskId] = stamp;
+      this.setMap(DISMISSED_STORAGE_KEY, dismissedMap);
+    }
+
+    delete armedMap[taskId];
+    delete snoozedMap[taskId];
+    this.setMap(ARMED_STORAGE_KEY, armedMap);
+    this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+
+    taskAlarmAudioService.stopAlarm(taskId);
+    if (isNativeApp()) {
+      cancelNativeTaskAlarm(taskId);
+    }
+    this.notifyUpdated();
+  }
+
+  public async snoozeAlarm(
+    alarm: {
+      taskId: string;
+      title: string;
+      description?: string;
+      priority: Priority;
+      dueDate: string;
+      dueTime: string;
+      dueDateTime?: string;
+    },
+    options: { minutes?: number; targetTimestamp?: number }
+  ): Promise<number> {
+    const now = Date.now();
+    const nextTriggerMillis =
+      options.targetTimestamp && options.targetTimestamp > now
+        ? options.targetTimestamp
+        : now + (options.minutes && options.minutes > 0 ? options.minutes : 5) * 60 * 1000;
+
+    taskAlarmAudioService.stopAlarm(alarm.taskId);
+
+    if (isNativeApp()) {
+      await snoozeNativeTaskAlarm({
+        minutes: options.minutes,
+        triggerAtMillis: nextTriggerMillis,
+        taskId: alarm.taskId,
+        title: alarm.title,
+        description: alarm.description,
+        priority: alarm.priority,
+        dueDate: alarm.dueDate,
+        dueTime: alarm.dueTime,
+        dueDateTime: alarm.dueDateTime,
+      });
+    }
+
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+    snoozedMap[alarm.taskId] = {
+      ...alarm,
+      triggerAtMillis: nextTriggerMillis,
+      isSnoozed: true,
+    };
+    this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+    this.notifyUpdated();
+    return nextTriggerMillis;
+  }
+
+  public armManualQuickAlarm(task: TaskResponse, triggerAtMillis: number): void {
+    const idStr = String(task.id);
+    const displayTime = this.formatDisplayTime(task.dueTime, triggerAtMillis);
+    const armedMap = this.getMap(ARMED_STORAGE_KEY);
+    armedMap[idStr] = {
+      taskId: idStr,
+      title: task.title,
+      description: task.description || '',
+      priority: task.priority,
+      dueDate: task.dueDate,
+      dueTime: displayTime,
+      dueDateTime: task.dueDateTime,
+      triggerAtMillis,
+      isSnoozed: false,
+    };
+    this.setMap(ARMED_STORAGE_KEY, armedMap);
+
+    if (isNativeApp()) {
+      armNativeTaskAlarm({
+        taskId: idStr,
+        title: task.title,
+        description: task.description || '',
+        priority: task.priority,
+        dueDate: task.dueDate,
+        dueTime: displayTime,
+        dueDateTime: task.dueDateTime || '',
+        triggerAtMillis,
+        isSnoozed: false,
+      });
+    }
+    this.notifyUpdated();
+  }
+
+  public triggerTestAlarm(): void {
+    const now = new Date();
+    const dueTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    const dueDate = now.toISOString().split('T')[0];
+
+    taskAlarmAudioService.startContinuousAlarm({
+      taskId: 'test_alarm',
+      title: 'Sample Priority Task Alarm',
+      description: 'This is a live test of your task alarm with Stop, Snooze 5 mins, and Specific Time Snooze.',
+      priority: 'HIGH',
+      dueDate,
+      dueTime,
+      isTestAlarm: true,
+    });
+  }
+
+  private checkTimers(): void {
+    const now = Date.now();
+    const armedMap = this.getMap(ARMED_STORAGE_KEY);
+    const snoozedMap = this.getMap(SNOOZED_STORAGE_KEY);
+    const combined: ArmedTaskAlarm[] = Object.values({ ...armedMap, ...snoozedMap });
+
+    for (const alarm of combined) {
+      // 1. Pre-due reminder notification (in-app / web)
+      if (
+        alarm.reminderTriggerMillis &&
+        alarm.reminderTriggerMillis > 0 &&
+        now >= alarm.reminderTriggerMillis &&
+        now - alarm.reminderTriggerMillis < 60 * 1000
+      ) {
+        const remKey = `${alarm.taskId}_${alarm.reminderTriggerMillis}`;
+        if (!this.firedReminderKeys.has(remKey)) {
+          this.firedReminderKeys.add(remKey);
+          const prioEmoji = alarm.priority === 'HIGH' ? '🔴' : alarm.priority === 'LOW' ? '🟢' : '🟡';
+          const title = `⏰ Upcoming Task (${prioEmoji} ${alarm.priority})`;
+          const body = `"${alarm.title}" is due at ${alarm.dueTime}.`;
+          if (isNativeApp()) {
+            sendNativeNotification(title, body, 7800 + (Number(alarm.taskId) % 500 || 1), alarm.taskId);
+          } else if ('Notification' in window && Notification.permission === 'granted') {
+            try {
+              new Notification(title, { body, icon: '/pwa-192x192.png', tag: `rem-${alarm.taskId}` });
+            } catch {}
+          }
+        }
+      }
+
+      // 2. Main task timer completion -> ring alarm!
+      if (alarm.triggerAtMillis > 0 && now >= alarm.triggerAtMillis) {
+        // Ignore stale timers older than 15 mins (e.g. phone was turned off long ago)
+        if (now - alarm.triggerAtMillis > 15 * 60 * 1000) {
+          delete armedMap[alarm.taskId];
+          delete snoozedMap[alarm.taskId];
+          this.setMap(ARMED_STORAGE_KEY, armedMap);
+          this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+          continue;
+        }
+
+        // Remove from pending queue so it doesn't double-trigger every 2s
+        delete armedMap[alarm.taskId];
+        delete snoozedMap[alarm.taskId];
+        this.setMap(ARMED_STORAGE_KEY, armedMap);
+        this.setMap(SNOOZED_STORAGE_KEY, snoozedMap);
+
+        // Mark dismissed for this trigger timestamp
+        const dismissedMap = this.getMap(DISMISSED_STORAGE_KEY);
+        dismissedMap[alarm.taskId] = alarm.triggerAtMillis;
+        this.setMap(DISMISSED_STORAGE_KEY, dismissedMap);
+
+        if (!taskAlarmAudioService.getActiveAlarmInfo()?.isPlaying) {
+          taskAlarmAudioService.startContinuousAlarm({
+            taskId: alarm.taskId,
+            title: alarm.title,
+            description: alarm.description,
+            priority: alarm.priority,
+            dueDate: alarm.dueDate,
+            dueTime: alarm.dueTime,
+            dueDateTime: alarm.dueDateTime,
+            isSnoozed: alarm.isSnoozed,
+          });
+        }
+        this.notifyUpdated();
+        break;
+      }
+    }
+  }
+
+  private notifyUpdated(): void {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('task-alarms-updated', { detail: this.getArmedAlarms() }));
+    }
+  }
+}
+
+export const taskAlarmManager = new TaskAlarmManager();
+export default taskAlarmManager;

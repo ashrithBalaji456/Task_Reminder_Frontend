@@ -1,8 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '../../components/common/GlassCard';
-import { Smartphone, CheckCircle2, AlertCircle, RefreshCw, Download, Info, BellRing } from 'lucide-react';
+import { Smartphone, CheckCircle2, AlertCircle, RefreshCw, Download, Info, BellRing, AlarmClock, ShieldCheck } from 'lucide-react';
 import { AnimatedButton } from '../../components/common/AnimatedButton';
 import { pushNotificationService } from '../notifications/pushNotificationService';
+import {
+  isNativeApp,
+  checkNativeAlarmPermissions,
+  requestNativeNotificationPermission,
+  openNativeNotificationSettings,
+  requestNativeOverlayPermission,
+  requestNativeExactAlarmPermission,
+  requestNativeBatteryOptimizationExemption,
+  NativeTaskAlarmPermissions,
+} from '../../utils/nativeTaskAlarmBridge';
+import { taskAlarmManager } from '../../utils/taskAlarmManager';
 
 export const PwaDiagnosticsCard: React.FC = () => {
   const [manifestStatus, setManifestStatus] = useState<'checking' | 'ok' | 'error'>('checking');
@@ -13,8 +24,18 @@ export const PwaDiagnosticsCard: React.FC = () => {
   const [diagnosticMsg, setDiagnosticMsg] = useState<string>('');
 
   const [pushDiag, setPushDiag] = useState<any>(null);
+  const [nativePerms, setNativePerms] = useState<NativeTaskAlarmPermissions | null>(null);
+  const [armedCount, setArmedCount] = useState<number>(() => taskAlarmManager.getArmedAlarms().length);
+  const native = isNativeApp();
 
   const runDiagnostics = async () => {
+    if (native) {
+      const perms = await checkNativeAlarmPermissions();
+      setNativePerms(perms);
+      setArmedCount(taskAlarmManager.getArmedAlarms().length);
+      return;
+    }
+
     setManifestStatus('checking');
     setSwStatus('checking');
     setIconsValid('checking');
@@ -96,8 +117,13 @@ export const PwaDiagnosticsCard: React.FC = () => {
     runDiagnostics();
 
     const handlePrompt = () => setPromptAvailable(true);
+    const handleAlarmUpdate = () => setArmedCount(taskAlarmManager.getArmedAlarms().length);
     window.addEventListener('beforeinstallprompt', handlePrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
+    window.addEventListener('task-alarms-updated', handleAlarmUpdate);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handlePrompt);
+      window.removeEventListener('task-alarms-updated', handleAlarmUpdate);
+    };
   }, []);
 
   const triggerInstall = async () => {
@@ -113,6 +139,121 @@ export const PwaDiagnosticsCard: React.FC = () => {
       alert("Android Installation Instructions:\n1. Tap the Chrome menu (⋮) in the top right.\n2. Tap 'Install app' or 'Add to Home screen'.\n3. The app icon will appear on your Android home screen.");
     }
   };
+
+  if (native) {
+    return (
+      <GlassCard className="p-6 space-y-5 border border-purple-200/80 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-purple-600 text-white flex items-center justify-center shrink-0 shadow-md">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-slate-800 tracking-tight">
+                Android Native Notifications &amp; Alarm Status
+              </h3>
+              <p className="text-xs text-slate-500">
+                {armedCount} active task timer alarm{armedCount === 1 ? '' : 's'} armed on this device
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={runDiagnostics}
+            className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+            title="Refresh Android Diagnostics"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-2xl bg-white/80 border border-slate-200/80 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">1. Mobile Notifications</span>
+            {nativePerms?.notifications ? (
+              <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Granted
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  await requestNativeNotificationPermission();
+                  openNativeNotificationSettings();
+                }}
+                className="text-xs font-bold text-rose-600 underline cursor-pointer"
+              >
+                Enable
+              </button>
+            )}
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white/80 border border-slate-200/80 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">2. Exact Alarm Timing</span>
+            {nativePerms?.exactAlarm ? (
+              <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Granted
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => requestNativeExactAlarmPermission()}
+                className="text-xs font-bold text-rose-600 underline cursor-pointer"
+              >
+                Enable
+              </button>
+            )}
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white/80 border border-slate-200/80 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">3. Display Over Apps</span>
+            {nativePerms?.overlay ? (
+              <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Granted
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => requestNativeOverlayPermission()}
+                className="text-xs font-bold text-amber-600 underline cursor-pointer"
+              >
+                Enable
+              </button>
+            )}
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-white/80 border border-slate-200/80 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">4. Unrestricted Battery</span>
+            {nativePerms?.batteryOptimization ? (
+              <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Granted
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => requestNativeBatteryOptimizationExemption()}
+                className="text-xs font-bold text-amber-600 underline cursor-pointer"
+              >
+                Allow
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-xs text-slate-500 font-medium">
+            Test the full-screen ringing alarm with Stop &amp; Snooze options:
+          </span>
+          <AnimatedButton
+            size="sm"
+            onClick={() => taskAlarmManager.triggerTestAlarm()}
+            icon={<AlarmClock className="w-4 h-4" />}
+          >
+            Ring Test Alarm Now
+          </AnimatedButton>
+        </div>
+      </GlassCard>
+    );
+  }
 
   return (
     <GlassCard className="p-6 space-y-5 border border-rose-200/80 shadow-xl">

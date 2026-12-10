@@ -1,15 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { TaskResponse } from '../../types';
 import { PriorityBadge } from '../common/PriorityBadge';
 import { StatusBadge } from '../common/StatusBadge';
 import { GlassCard } from '../common/GlassCard';
 import { AnimatedButton } from '../common/AnimatedButton';
+import { taskAlarmManager } from '../../utils/taskAlarmManager';
 import {
   CheckCircle2,
   Clock,
   Calendar,
   Bell,
+  BellOff,
+  AlarmClock,
   Repeat,
   ArrowRightLeft,
   Trash2,
@@ -33,10 +36,30 @@ export const TaskCard: React.FC<TaskCardProps> = ({
 }) => {
   const [isCompleting, setIsCompleting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => taskAlarmManager.isTaskAlarmMuted(task.id));
+  const [isSnoozed, setIsSnoozed] = useState(false);
 
   const isCompleted = task.status === 'COMPLETED';
   const isMoved = task.status === 'MOVED';
   const isCancelled = task.status === 'CANCELLED';
+  const dueMillis = taskAlarmManager.parseDueMillis(task);
+  const hasFutureTimer = !isCompleted && !isMoved && !isCancelled && dueMillis > Date.now();
+
+  useEffect(() => {
+    const syncStatus = () => {
+      setIsMuted(taskAlarmManager.isTaskAlarmMuted(task.id));
+      const armed = taskAlarmManager.getArmedAlarms().find((a) => a.taskId === String(task.id));
+      setIsSnoozed(Boolean(armed?.isSnoozed));
+    };
+    syncStatus();
+    window.addEventListener('task-alarms-updated', syncStatus);
+    return () => window.removeEventListener('task-alarms-updated', syncStatus);
+  }, [task.id]);
+
+  const handleToggleAlarm = () => {
+    const enabled = taskAlarmManager.toggleTaskAlarmMute(task);
+    setIsMuted(!enabled);
+  };
 
   const handleCompleteClick = async () => {
     if (isCompleted || isCompleting) return;
@@ -108,6 +131,23 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                 <Bell className="w-3 h-3" />
                 {reminderLabel}
               </span>
+            )}
+            {(hasFutureTimer || isSnoozed) && (
+              <button
+                type="button"
+                onClick={handleToggleAlarm}
+                title={isMuted ? 'Tap to enable timer alarm' : 'Tap to mute timer alarm'}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                  isMuted
+                    ? 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                    : isSnoozed
+                    ? 'bg-indigo-100 text-indigo-700 border-indigo-200 hover:bg-indigo-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                {isMuted ? <BellOff className="w-3 h-3" /> : <AlarmClock className="w-3 h-3" />}
+                <span>{isMuted ? 'Alarm Muted' : isSnoozed ? 'Snoozed' : 'Alarm Armed'}</span>
+              </button>
             )}
             {((task as any).syncStatus && (task as any).syncStatus !== 'SYNCED') && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100/90 text-amber-800 border border-amber-300 shadow-xs animate-pulse">
