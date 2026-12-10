@@ -1,5 +1,6 @@
 import { Priority } from '../types';
 import { isNativeApp, startNativeTaskAlarm, stopNativeTaskAlarm } from './nativeTaskAlarmBridge';
+import { customTaskSoundService } from './customTaskSoundService';
 
 export interface ActiveTaskAlarmInfo {
   isPlaying: boolean;
@@ -12,6 +13,7 @@ export interface ActiveTaskAlarmInfo {
   dueDateTime?: string;
   isSnoozed?: boolean;
   isTestAlarm?: boolean;
+  customSoundName?: string;
   startedAt?: number;
 }
 
@@ -21,6 +23,8 @@ class TaskAlarmAudioService {
   private alarmInterval: any = null;
   private vibrationInterval: any = null;
   private wakeLockSentinel: any = null;
+  private customAudioElement: HTMLAudioElement | null = null;
+  private previewAudioElement: HTMLAudioElement | null = null;
   private currentAlarmInfo: ActiveTaskAlarmInfo | null = null;
 
   getActiveAlarmInfo(): ActiveTaskAlarmInfo | null {
@@ -99,24 +103,56 @@ class TaskAlarmAudioService {
     }
   }
 
-  startContinuousAlarm(options: Omit<ActiveTaskAlarmInfo, 'isPlaying'>): void {
+  stopPreview(): void {
+    if (this.previewAudioElement) {
+      try {
+        this.previewAudioElement.pause();
+        this.previewAudioElement.currentTime = 0;
+      } catch {}
+      this.previewAudioElement = null;
+    }
+  }
+
+  previewCustomSound(soundUrl: string, onEnded?: () => void): void {
+    this.stopPreview();
+    try {
+      const audio = new Audio(soundUrl);
+      audio.volume = 1.0;
+      audio.onended = () => {
+        if (this.previewAudioElement === audio) {
+          this.previewAudioElement = null;
+        }
+        if (onEnded) onEnded();
+      };
+      audio.play().catch((e) => console.warn('Preview playback blocked:', e));
+      this.previewAudioElement = audio;
+    } catch (e) {
+      console.warn('Error previewing custom song:', e);
+    }
+  }
+
+  async startContinuousAlarm(options: Omit<ActiveTaskAlarmInfo, 'isPlaying'>): Promise<void> {
     if (this.isAlarmPlaying && this.currentAlarmInfo?.taskId === options.taskId) {
       return;
     }
 
+    this.stopPreview();
     this.stopLocalLoopsOnly();
     this.isAlarmPlaying = true;
     this.acquireWakeLock();
 
+    const activeCustomName = options.customSoundName || customTaskSoundService.getActiveSoundName() || undefined;
     const info: ActiveTaskAlarmInfo = {
       ...options,
+      customSoundName: activeCustomName,
       isPlaying: true,
       startedAt: Date.now(),
     };
     this.currentAlarmInfo = info;
+    this.broadcastState(info);
 
     if (isNativeApp()) {
-      // Native Android Foreground Service owns hardware STREAM_ALARM playback & vibration
+      // Native Android Foreground Service owns hardware STREAM_ALARM playback (custom song or built-in tone)
       startNativeTaskAlarm({
         taskId: options.taskId,
         title: options.title,
@@ -128,12 +164,40 @@ class TaskAlarmAudioService {
         isTestAlarm: options.isTestAlarm,
       });
     } else {
-      // Web Browser Audio + Vibration + Notification
-      this.playAlarmChimePulse(options.priority);
-      this.alarmInterval = setInterval(() => {
-        if (!this.isAlarmPlaying) return;
+      // Web Browser Audio: play full uploaded song if configured, otherwise synthesized chime loop
+      let playedCustomSong = false;
+      try {
+        const customDefault = await customTaskSoundService.getDefaultSound();
+        if (customDefault?.url && this.isAlarmPlaying) {
+          const audio = new Audio(customDefault.url);
+          audio.loop = true;
+          audio.volume = 1.0;
+          audio.onended = () => {
+            if (this.isAlarmPlaying) {
+              audio.currentTime = 0;
+              audio.play().catch(() => {});
+            }
+          };
+          await audio.play();
+          this.customAudioElement = audio;
+          playedCustomSong = true;
+          if (!info.customSoundName) {
+            info.customSoundName = customDefault.sound.name;
+            this.currentAlarmInfo = { ...info };
+            this.broadcastState(this.currentAlarmInfo);
+          }
+        }
+      } catch (err) {
+        console.warn('Custom song web playback fell back to synthesizer:', err);
+      }
+
+      if (!playedCustomSong && this.isAlarmPlaying) {
         this.playAlarmChimePulse(options.priority);
-      }, 750);
+        this.alarmInterval = setInterval(() => {
+          if (!this.isAlarmPlaying) return;
+          this.playAlarmChimePulse(options.priority);
+        }, 750);
+      }
 
       if ('vibrate' in navigator) {
         try {
@@ -157,11 +221,16 @@ class TaskAlarmAudioService {
         } catch {}
       }
     }
-
-    this.broadcastState(info);
   }
 
   private stopLocalLoopsOnly(): void {
+    if (this.customAudioElement) {
+      try {
+        this.customAudioElement.pause();
+        this.customAudioElement.currentTime = 0;
+      } catch {}
+      this.customAudioElement = null;
+    }
     if (this.alarmInterval) {
       clearInterval(this.alarmInterval);
       this.alarmInterval = null;

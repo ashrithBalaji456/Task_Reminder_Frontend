@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Timer,
   X,
+  Music,
 } from 'lucide-react';
 import { Priority } from '../../types';
 
@@ -23,6 +24,7 @@ interface RingingTaskAlarmOverlayProps {
   dueTime: string;
   isSnoozed?: boolean;
   isTestAlarm?: boolean;
+  customSoundName?: string;
   onStop: () => void;
   onCompleteAndStop?: () => void;
   onSnooze5Mins: () => void;
@@ -39,6 +41,7 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
   dueTime,
   isSnoozed,
   isTestAlarm,
+  customSoundName,
   onStop,
   onCompleteAndStop,
   onSnooze5Mins,
@@ -142,6 +145,12 @@ export const RingingTaskAlarmOverlay: React.FC<RingingTaskAlarmOverlayProps> = (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-500/30 text-indigo-100 border border-indigo-400/50 text-xs font-bold uppercase">
               <Timer className="w-3.5 h-3.5" />
               Snoozed Reminder
+            </span>
+          )}
+          {customSoundName && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-500/30 text-purple-100 border border-purple-400/50 text-xs font-bold max-w-[260px] truncate">
+              <Music className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{customSoundName}</span>
             </span>
           )}
         </div>

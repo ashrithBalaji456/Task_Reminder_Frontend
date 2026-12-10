@@ -14,6 +14,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
 
+import java.io.File;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -126,28 +127,51 @@ public class TaskAlarmSoundPlayer {
             stopMediaPlayerOnly();
 
             boolean sourceSet = false;
-            try {
-                int rawId = appContext.getResources().getIdentifier("alarm_alert", "raw", appContext.getPackageName());
-                if (rawId != 0) {
-                    MediaPlayer rawPlayer = null;
-                    if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        rawPlayer = MediaPlayer.create(appContext, rawId, audioAttributes, am.generateAudioSessionId());
-                    }
-                    if (rawPlayer == null) {
-                        rawPlayer = MediaPlayer.create(appContext, rawId);
-                    }
-                    if (rawPlayer != null) {
-                        mediaPlayer = rawPlayer;
-                        mediaPlayer.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK);
-                        mediaPlayer.setLooping(true);
-                        mediaPlayer.start();
-                        sourceSet = true;
-                        Log.d(TAG, "Playing bundled R.raw.alarm_alert on STREAM_ALARM");
-                    }
+
+            // 1. Play user-uploaded full song if configured
+            File customFile = new File(appContext.getFilesDir(), "custom_alarm_sound.mp3");
+            if (customFile.exists() && customFile.length() > 1024) {
+                try {
+                    Log.d(TAG, "Playing custom uploaded song: " + customFile.getAbsolutePath() + " (" + customFile.length() + " bytes)");
+                    mediaPlayer = new MediaPlayer();
+                    mediaPlayer.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK);
+                    mediaPlayer.setAudioAttributes(audioAttributes);
+                    mediaPlayer.setDataSource(customFile.getAbsolutePath());
+                    mediaPlayer.setLooping(true);
+                    mediaPlayer.prepare();
+                    mediaPlayer.start();
+                    sourceSet = true;
+                } catch (Exception customEx) {
+                    Log.w(TAG, "Failed loading custom song, falling back: " + customEx.getMessage());
+                    stopMediaPlayerOnly();
                 }
-            } catch (Exception rawEx) {
-                Log.w(TAG, "Raw alarm asset failed: " + rawEx.getMessage());
-                stopMediaPlayerOnly();
+            }
+
+            // 2. Fallback to bundled raw alarm sound
+            if (!sourceSet) {
+                try {
+                    int rawId = appContext.getResources().getIdentifier("alarm_alert", "raw", appContext.getPackageName());
+                    if (rawId != 0) {
+                        MediaPlayer rawPlayer = null;
+                        if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                            rawPlayer = MediaPlayer.create(appContext, rawId, audioAttributes, am.generateAudioSessionId());
+                        }
+                        if (rawPlayer == null) {
+                            rawPlayer = MediaPlayer.create(appContext, rawId);
+                        }
+                        if (rawPlayer != null) {
+                            mediaPlayer = rawPlayer;
+                            mediaPlayer.setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK);
+                            mediaPlayer.setLooping(true);
+                            mediaPlayer.start();
+                            sourceSet = true;
+                            Log.d(TAG, "Playing bundled R.raw.alarm_alert on STREAM_ALARM");
+                        }
+                    }
+                } catch (Exception rawEx) {
+                    Log.w(TAG, "Raw alarm asset failed: " + rawEx.getMessage());
+                    stopMediaPlayerOnly();
+                }
             }
 
             if (!sourceSet) {

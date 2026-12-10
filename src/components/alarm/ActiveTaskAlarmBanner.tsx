@@ -50,6 +50,7 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
             dueDateTime: res.dueDateTime || '',
             isSnoozed: res.isSnoozed,
             isTestAlarm: res.taskId === 'test_alarm',
+            customSoundName: res.customSoundName || undefined,
           });
         } else if (res && !res.isRinging) {
           // If native alarm was stopped/snoozed from notification bar while app was open
@@ -171,6 +172,11 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
                   ⏰ TASK ALARM RINGING
                 </span>
                 <span className="text-[11px] font-bold text-rose-200">{alarmInfo.priority}</span>
+                {alarmInfo.customSoundName && (
+                  <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-amber-200 border border-white/20 truncate max-w-[160px]">
+                    🎵 {alarmInfo.customSoundName}
+                  </span>
+                )}
               </div>
               <h3 className="text-sm font-black text-white mt-0.5">{alarmInfo.title}</h3>
             </div>
@@ -207,6 +213,7 @@ export const ActiveTaskAlarmBanner: React.FC = () => {
         dueTime={alarmInfo.dueTime}
         isSnoozed={alarmInfo.isSnoozed}
         isTestAlarm={alarmInfo.isTestAlarm}
+        customSoundName={alarmInfo.customSoundName}
         onStop={handleStop}
         onCompleteAndStop={handleCompleteAndStop}
         onSnooze5Mins={handleSnooze5Mins}

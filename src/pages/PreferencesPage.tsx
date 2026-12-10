@@ -17,6 +17,7 @@ import { isNativeApp, sendNativeNotification } from '../utils/nativeTaskAlarmBri
 import { taskAlarmManager } from '../utils/taskAlarmManager';
 
 import { PwaDiagnosticsCard } from '../pwa/components/PwaDiagnosticsCard';
+import { CustomRingtoneCard } from '../components/alarm/CustomRingtoneCard';
 
 export const PreferencesPage: React.FC = () => {
   const toast = useToast();
@@ -224,7 +225,8 @@ export const PreferencesPage: React.FC = () => {
         subtitle="Manage Brevo email notifications, Web Push alerts, report schedules, and delivery logs."
       />
 
-      <div className="mb-8">
+      <div className="mb-8 space-y-6">
+        <CustomRingtoneCard />
         <PwaDiagnosticsCard />
       </div>
 

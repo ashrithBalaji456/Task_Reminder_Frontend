@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 
 import androidx.core.app.ActivityCompat;
@@ -25,6 +26,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -349,7 +353,147 @@ public class TaskAlarmPlugin extends Plugin {
         ret.put("dueTime", dueTime);
         ret.put("dueDateTime", dueDateTime);
         ret.put("isSnoozed", isSnoozed);
+        ret.put("customSoundName", prefs.getString("custom_sound_name", ""));
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void startCustomAudioUpload(PluginCall call) {
+        if (TaskAlarmSoundPlayer.getInstance().isPlaying()) {
+            JSObject ret = new JSObject();
+            ret.put("ready", false);
+            ret.put("skipped", true);
+            call.resolve(ret);
+            return;
+        }
+        String soundName = call.getString("soundName", "");
+        try {
+            File tempFile = new File(getContext().getFilesDir(), "custom_alarm_sound.mp3.tmp");
+            if (tempFile.exists()) {
+                tempFile.delete();
+            }
+            tempFile.createNewFile();
+            if (soundName != null && !soundName.isEmpty()) {
+                getContext().getSharedPreferences(TaskAlarmManager.PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("pending_custom_sound_name", soundName)
+                        .apply();
+            }
+            call.resolve(new JSObject().put("ready", true));
+        } catch (Exception e) {
+            call.reject("Failed initializing custom audio upload: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void appendCustomAudioChunk(PluginCall call) {
+        if (TaskAlarmSoundPlayer.getInstance().isPlaying()) {
+            JSObject ret = new JSObject();
+            ret.put("saved", false);
+            ret.put("skipped", true);
+            call.resolve(ret);
+            return;
+        }
+        String chunkBase64 = call.getString("chunk", "");
+        Boolean isLast = call.getBoolean("isLast", false);
+
+        try {
+            File tempFile = new File(getContext().getFilesDir(), "custom_alarm_sound.mp3.tmp");
+            if (chunkBase64 != null && !chunkBase64.isEmpty()) {
+                byte[] chunkBytes = Base64.decode(chunkBase64, Base64.DEFAULT);
+                try (FileOutputStream fos = new FileOutputStream(tempFile, true)) {
+                    fos.write(chunkBytes);
+                    fos.flush();
+                }
+            }
+
+            if (Boolean.TRUE.equals(isLast)) {
+                File targetFile = new File(getContext().getFilesDir(), "custom_alarm_sound.mp3");
+                if (targetFile.exists()) {
+                    targetFile.delete();
+                }
+                boolean renamed = tempFile.renameTo(targetFile);
+                if (!renamed) {
+                    try (FileInputStream fis = new FileInputStream(tempFile);
+                         FileOutputStream fos = new FileOutputStream(targetFile)) {
+                        byte[] buf = new byte[8192];
+                        int r;
+                        while ((r = fis.read(buf)) != -1) {
+                            fos.write(buf, 0, r);
+                        }
+                        fos.flush();
+                    }
+                    tempFile.delete();
+                }
+                SharedPreferences prefs = getContext().getSharedPreferences(TaskAlarmManager.PREFS_NAME, Context.MODE_PRIVATE);
+                String pendingName = prefs.getString("pending_custom_sound_name", "Custom Ringtone");
+                prefs.edit()
+                        .putString("custom_sound_name", pendingName)
+                        .remove("pending_custom_sound_name")
+                        .apply();
+
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("isComplete", true);
+                ret.put("size", targetFile.length());
+                call.resolve(ret);
+            } else {
+                JSObject ret = new JSObject();
+                ret.put("saved", true);
+                ret.put("isComplete", false);
+                ret.put("currentSize", tempFile.length());
+                call.resolve(ret);
+            }
+        } catch (Exception e) {
+            call.reject("Failed appending audio chunk: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void setCustomAlarmAudio(PluginCall call) {
+        String base64Data = call.getString("base64");
+        String soundName = call.getString("soundName", "Custom Ringtone");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.reject("base64 audio data required");
+            return;
+        }
+        try {
+            byte[] audioBytes = Base64.decode(base64Data, Base64.DEFAULT);
+            File audioFile = new File(getContext().getFilesDir(), "custom_alarm_sound.mp3");
+            try (FileOutputStream fos = new FileOutputStream(audioFile)) {
+                fos.write(audioBytes);
+                fos.flush();
+            }
+            getContext().getSharedPreferences(TaskAlarmManager.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("custom_sound_name", soundName)
+                    .apply();
+
+            JSObject ret = new JSObject();
+            ret.put("saved", true);
+            ret.put("size", audioBytes.length);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed saving custom audio: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void clearCustomAlarmAudio(PluginCall call) {
+        try {
+            File audioFile = new File(getContext().getFilesDir(), "custom_alarm_sound.mp3");
+            if (audioFile.exists()) {
+                audioFile.delete();
+            }
+            getContext().getSharedPreferences(TaskAlarmManager.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("custom_sound_name")
+                    .remove("pending_custom_sound_name")
+                    .apply();
+            call.resolve(new JSObject().put("cleared", true));
+        } catch (Exception e) {
+            call.reject("Failed clearing custom audio: " + e.getMessage());
+        }
     }
 
     @PluginMethod

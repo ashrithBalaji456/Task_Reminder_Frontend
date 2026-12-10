@@ -17,6 +17,7 @@ export interface NativeTaskAlarmRingingState {
   dueTime?: string;
   dueDateTime?: string;
   isSnoozed?: boolean;
+  customSoundName?: string;
 }
 
 export interface TaskAlarmPluginInterface {
@@ -100,6 +101,10 @@ export interface TaskAlarmPluginInterface {
   requestOverlayPermission(): Promise<{ openedSettings?: boolean; alreadyGranted?: boolean }>;
   requestExactAlarmPermission(): Promise<{ openedSettings?: boolean; alreadyGranted?: boolean }>;
   requestBatteryOptimizationExemption(): Promise<{ openedSettings?: boolean; alreadyGranted?: boolean }>;
+  startCustomAudioUpload(options?: { soundName?: string }): Promise<{ ready: boolean }>;
+  appendCustomAudioChunk(options: { chunk: string; isLast: boolean }): Promise<{ saved: boolean; isComplete: boolean; size?: number }>;
+  setCustomAlarmAudio(options: { base64: string; soundName?: string }): Promise<{ saved: boolean; size: number }>;
+  clearCustomAlarmAudio(): Promise<{ cleared: boolean }>;
 }
 
 const TaskAlarm = registerPlugin<TaskAlarmPluginInterface>('TaskAlarm');
@@ -320,5 +325,49 @@ export const requestNativeBatteryOptimizationExemption = async () => {
     return await callNative('requestBatteryOptimizationExemption');
   } catch {
     return null;
+  }
+};
+
+export const syncCustomAudioToNative = async (blob: Blob, soundName?: string): Promise<boolean> => {
+  if (!isNativeApp()) return false;
+  try {
+    await callNative('startCustomAudioUpload', { soundName: soundName || 'Custom Ringtone' });
+
+    const totalBytes = blob.size;
+    const CHUNK_SIZE = 128 * 1024;
+    let offset = 0;
+
+    while (offset < totalBytes) {
+      const end = Math.min(offset + CHUNK_SIZE, totalBytes);
+      const chunkBlob = blob.slice(offset, end);
+      const isLast = end >= totalBytes;
+
+      const chunkBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = (reader.result as string) || '';
+          const b64 = res.includes(',') ? res.split(',')[1] : res;
+          resolve(b64);
+        };
+        reader.onerror = () => reject(new Error('FileReader read error'));
+        reader.readAsDataURL(chunkBlob);
+      });
+
+      await callNative('appendCustomAudioChunk', { chunk: chunkBase64, isLast });
+      offset = end;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[NativeTaskAlarm] syncCustomAudioToNative failed:', err);
+    return false;
+  }
+};
+
+export const clearNativeCustomAudio = async (): Promise<void> => {
+  if (!isNativeApp()) return;
+  try {
+    await callNative('clearCustomAlarmAudio');
+  } catch (err) {
+    console.warn('[NativeTaskAlarm] clearCustomAlarmAudio failed:', err);
   }
 };
